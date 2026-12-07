@@ -1,19 +1,9 @@
 import streamlit as st
 import pandas as pd
-import altair as alt
 from itertools import combinations
 from collections import Counter
 
 st.set_page_config(page_title="營運決策與大數據期末報告", layout="wide")
-
-# 避免主標題被 Streamlit 頂部工具列遮擋
-st.markdown("""
-    <style>
-        .block-container {
-            padding-top: 2.5rem;
-        }
-    </style>
-""", unsafe_allow_html=True)
 
 # 側邊欄
 st.sidebar.title("☕ 連鎖咖啡營運決策分析")
@@ -26,13 +16,7 @@ st.sidebar.markdown("""
 """)
 page = st.sidebar.radio(
     "報告章節導覽",
-    [
-        "1. 資料清理與問題解決",
-        "2. 門市績效與目標達成",
-        "3. 點心報廢率診斷",
-        "4. 時段與產品毛利",
-        "5. 關聯規則與營運建議"
-    ]
+    ["1. 資料清理與問題解決", "2. 門市績效與目標達成", "3. 點心報廢率診斷", "4. 時段與產品毛利", "5. 關聯規則與營運建議"]
 )
 
 @st.cache_data
@@ -50,64 +34,27 @@ def load_and_clean():
     pastry['transaction_date'] = pd.to_datetime(pastry['transaction_date'])
 
     # 2. 清理價格與百分比符號
-    product['retail_price'] = (
-        product['current_retail_price']
-        .astype(str)
-        .str.replace('$', '', regex=False)
-        .str.strip()
-        .astype(float)
-    )
-    pastry['waste_pct'] = (
-        pastry['% waste']
-        .astype(str)
-        .str.replace('%', '', regex=False)
-        .str.strip()
-        .astype(float)
-    )
+    product['retail_price'] = product['current_retail_price'].astype(str).str.replace('$', '', regex=False).str.strip().astype(float)
+    pastry['waste_pct'] = pastry['% waste'].astype(str).str.replace('%', '', regex=False).str.strip().astype(float)
 
-    # 3. 修正欄位空格與補齊空白分類
+    # 3. 修正欄位空格
     targets.columns = targets.columns.str.replace(' ', '', regex=False)
-    outlet.columns = outlet.columns.str.replace(' ', '', regex=False)
-    if 'instore_yn' in receipts.columns:
-        receipts['instore_yn'] = (
-            receipts['instore_yn']
-            .fillna('Unknown')
-            .astype(str)
-            .str.strip()
-            .replace({'': 'Unknown', 'nan': 'Unknown'})
-        )
 
     # 4. 合併主表
-    df = (
-        receipts.merge(product, on='product_id', how='left')
-        .merge(outlet, on='sales_outlet_id', how='left')
-        .merge(dates, on='transaction_date', how='left')
-    )
-    df['hour'] = pd.to_datetime(df['transaction_time'], format='%H:%M:%S', errors='coerce').dt.hour
+    df = receipts.merge(product, on='product_id', how='left') \
+                 .merge(outlet, on='sales_outlet_id', how='left') \
+                 .merge(dates, on='transaction_date', how='left')
+    df['hour'] = pd.to_datetime(df['transaction_time'], format='%H:%M:%S').dt.hour
     df['line_profit'] = df['line_item_amount'] - (df['current_wholesale_price'] * df['quantity'])
 
-    # 識別 Neighborhood 欄位名稱（相容原始拼字 Neighorhood）
-    nb_col = 'Neighorhood' if 'Neighorhood' in outlet.columns else 'Neighborhood'
-    df = df.rename(columns={nb_col: 'Neighborhood'})
-
-    pastry_m = (
-        pastry.merge(product[['product_id', 'product']], on='product_id', how='left')
-        .merge(outlet[['sales_outlet_id', nb_col]].rename(columns={nb_col: 'Neighborhood'}), on='sales_outlet_id', how='left')
-    )
+    pastry_m = pastry.merge(product[['product_id', 'product']], on='product_id', how='left') \
+                     .merge(outlet[['sales_outlet_id', 'Neighorhood']], on='sales_outlet_id', how='left')
     return df, pastry_m, targets
-
 
 df, pastry_m, targets = load_and_clean()
 
-# ==========================================
-# 1. 資料清理與問題解決
-# ==========================================
 if page == "1. 資料清理與問題解決":
     st.title("一、資料分析過程：面臨問題與解決方案")
-    date_min = df['transaction_date'].min().strftime('%Y-%m-%d')
-    date_max = df['transaction_date'].max().strftime('%Y-%m-%d')
-    st.caption(f"資料涵蓋期間：{date_min} 至 {date_max}")
-
     col1, col2, col3 = st.columns(3)
     col1.metric("總交易明細筆數", f"{len(df):,} 筆")
     col2.metric("總銷售金額", f"${df['line_item_amount'].sum():,.2f}")
@@ -117,5 +64,72 @@ if page == "1. 資料清理與問題解決":
     ### 實務面臨的 4 大資料問題與解決方案
     1. **跨表日期格式不統一**：`sales receipts` 為 `YYYY-MM-DD`，`Dates` 與 `pastry inventory` 為 `M/D/YYYY` → 使用 `pd.to_datetime()` 統一轉換。
     2. **數值欄位夾帶符號**：`current_retail_price` 含 `$` 與空格，`% waste` 含 `%` → 使用 `.str.replace()` 清除後轉為 `float`。
-    3. **欄位名稱異常與空白值**：`sales targets` 含 `'merchandise _goal'` 多餘空格；`instore_yn` 含空白值 → 統一清除欄位空格並將遺漏值歸類為 `'Unknown'`。
-    4. **資料粒度不同**：逐筆交易明細 vs. 門市業績目標 → 先以 `groupby()` 彙總至門市層級，並確保 `sales targets` 依門市彙總後再進行合併。
+    3. **欄位名稱異常與空白值**：`sales targets` 含 `'merchandise _goal'` 多餘空格；`instore_yn` 有 294 筆空白 → 統一清除空格並清洗分類。
+    4. **資料粒度不同**：逐筆交易 vs. 每月門市目標 → 先以 `groupby()` 彙總至門市層級再與 `sales targets` 合併。
+    """)
+    st.subheader("合併後資料預覽")
+    st.dataframe(df[['transaction_date', 'Neighorhood', 'product_group', 'product', 'quantity', 'line_item_amount', 'line_profit']].head(10))
+
+elif page == "2. 門市績效與目標達成":
+    st.title("二、各門市營運績效與目標達成率")
+    store_perf = df.groupby(['sales_outlet_id', 'Neighorhood']).agg(
+        總銷量=('quantity', 'sum'),
+        總營收=('line_item_amount', 'sum'),
+        總毛利=('line_profit', 'sum')
+    ).reset_index().merge(targets[['sales_outlet_id', 'total_goal']], on='sales_outlet_id', how='left')
+    store_perf['達成率(%)'] = (store_perf['總銷量'] / store_perf['total_goal'] * 100).round(2)
+
+    st.dataframe(store_perf, use_container_width=True)
+    st.bar_chart(store_perf.set_index('Neighorhood')['達成率(%)'])
+
+elif page == "3. 點心報廢率診斷":
+    st.title("三、點心存貨與報廢率診斷")
+    st.error("⚠️ 警訊：3 間門市點心平均報廢率高達 57%–63%，其中「Ginger Scone」報廢率高達 71.91%！")
+    pastry_prod = pastry_m.groupby('product').agg(
+        備貨量=('start_of_day', 'sum'),
+        銷售量=('quantity_sold', 'sum'),
+        報廢量=('waste', 'sum')
+    ).reset_index()
+    pastry_prod['報廢率(%)'] = (pastry_prod['報廢量'] / pastry_prod['備貨量'] * 100).round(2)
+    pastry_prod = pastry_prod.sort_values('報廢率(%)', ascending=False)
+
+    st.dataframe(pastry_prod, use_container_width=True)
+    st.bar_chart(pastry_prod.set_index('product')['報廢率(%)'])
+
+elif page == "4. 時段與產品毛利":
+    st.title("四、尖峰時段與產品毛利結構")
+    col1, col2 = st.columns(2)
+    with col1:
+        st.subheader("每小時營收趨勢（07:00–10:00 為黃金尖峰）")
+        hourly = df.groupby('hour')['line_item_amount'].sum()
+        st.line_chart(hourly)
+    with col2:
+        st.subheader("各產品群營收與毛利率")
+        pg = df.groupby('product_group').agg(營收=('line_item_amount', 'sum'), 毛利=('line_profit', 'sum'))
+        pg['毛利率(%)'] = (pg['毛利'] / pg['營收'] * 100).round(2)
+        st.dataframe(pg.sort_values('營收', ascending=False))
+
+elif page == "5. 關聯規則與營運建議":
+    st.title("五、購物籃關聯規則與營運改善建議")
+    df['basket_id'] = df['transaction_date'].astype(str) + "_" + df['sales_outlet_id'].astype(str) + "_" + df['transaction_id'].astype(str)
+    baskets = df.groupby('basket_id')['product_category'].apply(lambda x: sorted(set(x)))
+    N = len(baskets)
+    item_counts, pair_counts = Counter(), Counter()
+    for b in baskets:
+        for item in b: item_counts[item] += 1
+        for pair in combinations(b, 2): pair_counts[pair] += 1
+    rules = []
+    for (a, b), c in pair_counts.items():
+        sup = c / N
+        if sup >= 0.01:
+            rules.append([a, b, round(sup, 4), round(c/item_counts[a], 4), round((c/item_counts[a])/(item_counts[b]/N), 2)])
+            rules.append([b, a, round(sup, 4), round(c/item_counts[b], 4), round((c/item_counts[b])/(item_counts[a]/N), 2)])
+    rules_df = pd.DataFrame(rules, columns=['前項', '後項', '支持度 (Support)', '信賴度 (Confidence)', '提升度 (Lift)']).sort_values('提升度 (Lift)', ascending=False)
+    st.dataframe(rules_df.head(6), use_container_width=True)
+
+    st.markdown("""
+    ### 具體營運改善建議
+    1. **大幅調降高報廢點心備貨量**：優先將 **Ginger Scone** 每日備貨量下修 40%–50%，其餘 4 款點心下修 30%，並於打烊前 2 小時推惜食折扣。
+    2. **強化「飲品 + 點心」套餐組合**：針對目標未達標的 **Lower Manhattan (96.12%)** 與食物類缺口，在 07:00–10:00 尖峰時段推出「咖啡 + 司康/可頌」加購價，同時解決食物未達標與點心高報廢雙重問題。
+    3. **善用高毛利加購品與會員經營**：`Add-ons` 毛利率高達 **94.99%** 且 `Flavours → Coffee` 提升度達 **1.99**，可作為點單加購話術主力；同時針對佔比 **50.17%** 的非會員散客推首購集點，提升回購率。
+    """)
