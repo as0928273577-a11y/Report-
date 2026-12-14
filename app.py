@@ -133,10 +133,6 @@ elif page == "5. 關聯規則與營運建議":
     2. **強化「飲品 + 點心」套餐組合**：針對目標未達標的 **Lower Manhattan (96.12%)** 與食物類缺口，在 07:00–10:00 尖峰時段推出「咖啡 + 司康/可頌」加購價，同時解決食物未達標與點心高報廢雙重問題。
     3. **善用高毛利加購品與會員經營**：`Add-ons` 毛利率高達 **94.99%** 且 `Flavours → Coffee` 提升度達 **1.99**，可作為點單加購話術主力；同時針對佔比 **50.17%** 的非會員散客推首購集點，提升回購率。
     """)
-import pandas as pd
-import streamlit as st
-
-
 elif page == "6. 組員分工表":
     st.header("👥 組員分工表")
     division_data = pd.DataFrame([
